@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>病歷英文修訂助手</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.js" onerror="void 0"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <h1>病歷英文修訂助手</h1>
+  <div class="budget" id="budget" title="預算使用狀況">
+    <span id="budgetText">已用 — / —</span>
+    <div class="bar"><div id="budgetFill"></div></div>
+  </div>
+  <button id="settingsBtn" class="icon-btn" aria-label="開啟設定" title="設定">⚙</button>
+</header>
+<div class="notice" role="note">請先去識別化（移除姓名、病歷號、床號等身分資訊）再貼上</div>
+
+<main>
+  <section class="card" id="inputCard">
+    <label for="noteInput" class="lbl">英文病歷原文</label>
+    <textarea id="noteInput" rows="12" placeholder="貼上英文住院病歷，例如：&#10;# Pneumonia, community-acquired&#10;The patient was admited on 113/05/02 due to fever and cough for 3 days...&#10;（也可把 .txt / .md 檔拖放到這裡）"></textarea>
+    <div class="dropzone" id="imgZone" tabindex="0" role="button" aria-label="上傳病歷圖片">
+      點選或拖放病歷截圖／照片（最多 4 張）
+      <input type="file" id="imgInput" accept="image/*" multiple hidden>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="actions">
+      <button id="submitBtn" class="primary">送出</button>
+      <button id="newBtn">新病歷（清除對話）</button>
+      <span class="badge" id="convBadge">目前對話：0 份紀錄</span>
+    </div>
+    <div class="hint">Ctrl+Enter 送出</div>
+  </section>
+
+  <section class="card" id="resultCard" hidden>
+    <div id="history"></div>
+    <div class="toolbar">
+      <span id="genState" class="gen" hidden>生成中…</span>
+      <button id="copyMdBtn">複製 Markdown</button>
+      <button id="dlBtn">下載 .md</button>
+      <button id="stopBtn" class="danger" hidden>停止</button>
+    </div>
+    <div id="result" class="md" aria-live="polite"></div>
+    <div id="usageLine" class="usage"></div>
+    <div id="ddxBar" class="toolbar ddx-bar" hidden>
+      <button id="ddxBtn" class="primary">列出鑑別診斷（另外呼叫一次）</button>
+      <span class="hint">針對主要問題列 5 個 differential diagnosis，含為什麼像／不像與鑑別方法；effort 固定 high，約需 1 到 2 分鐘。</span>
+    </div>
+    <div id="ddx" class="md" aria-live="polite" hidden></div>
+    <div id="ddxUsage" class="usage"></div>
+  </section>
+</main>
+
+<div id="overlay" class="overlay" hidden></div>
+<aside id="drawer" class="drawer" aria-hidden="true" aria-label="設定">
+  <div class="drawer-head"><h2>設定</h2><button id="closeSettings" class="icon-btn" aria-label="關閉設定">✕</button></div>
+  <label for="setUrl">WORKER_URL</label>
+  <input id="setUrl" type="url" placeholder="https://xxx.workers.dev" autocomplete="off">
+  <label for="setToken">ACCESS_TOKEN</label>
+  <div class="row">
+    <input id="setToken" type="password" autocomplete="off">
+    <button id="toggleToken" type="button">顯示</button>
+  </div>
+  <p class="small">此密碼儲存在本機瀏覽器 localStorage；它是同科室共用密碼，不是高機密資訊，請勿在公用電腦儲存。</p>
+  <label for="setModel">模型</label>
+  <select id="setModel">
+    <option value="claude-opus-5-5">Opus 5.5（品質優先）</option>
+    <option value="claude-sonnet-5-5">Sonnet 5.5（省錢）</option>
+  </select>
+  <label for="setEffort">Effort</label>
+  <select id="setEffort">
+    <option value="high">high</option>
+    <option value="medium">medium</option>
+  </select>
+  <div class="row">
+    <button id="saveBtn" class="primary">儲存</button>
+    <button id="testBtn">測試連線</button>
+  </div>
+</aside>
+<div id="toasts" class="toasts" aria-live="assertive"></div>
+<script src="app.js"></script>
+</body>
+</html>
