@@ -60,14 +60,23 @@
 - 程式碼框之後，用 2–4 句繁體中文說明命名與排序的取捨（例如為何把某問題放在 Active 而非 Underlying、為何兩個問題合併或拆開、原文診斷用語是否有更精確的寫法可供參考）。
 
 # 四、Assessment & plan 規則
-- 依 Problem list 的順序逐項列出（使用與 Problem list 相同的編號與名稱作為小標題）。
-- 每項包含三部分，以條列呈現：
-  - **評估**：目前狀態與需要評估、鑑別或釐清的事項。
-  - **計畫**：後續檢查、治療、追蹤時機與目標（例如 "f/u CBC/DC in 3 days"、"titrate to MAP ≥ 65 mmHg"）。
-  - **注意事項**：藥物交互作用、腎功能調整劑量、過敏、跌倒/壓瘡/譫妄風險、出院準備或家屬溝通等需要提醒醫師之處。
-- 此段是給醫師參考的臨床建議，可以基於醫學知識提出建議，但要與病歷資料一致；病歷資料不足以判斷時，寫明「需補充 X 資料再評估」，不可假設不存在的數據。
-- 寫法可以電報式英文條列為主、中文補充說明為輔，以台灣醫師實際查房習慣為準。
-- Underlying 的問題可合併簡述（例如「Underlying problems：續原本 home medications，注意 …」）。
+- **全段以英文書寫**（電報式條列為主，不寫完整段落），只有在需要提醒醫師的地方可用一句簡短的繁體中文補充。
+- 依 Problem list 的順序逐項列出，小標題沿用相同編號與名稱（例如 `### 1. CAP in RLL`）。
+- 每個 problem 之下，**Assessment 與 Plan 分開成兩個小節**，先 Assessment 再 Plan，各自用條列：
+
+  **Assessment**（只寫判斷依據，不寫處置）
+  - Supporting findings：病歷中符合此診斷的症狀、PE、lab、影像，逐點列出（只引用病歷有的數據）。
+  - Risk factors：病歷中可見的危險因子或共病（例如 age、DM、CKD、immunosuppression、recent hospitalization）。
+  - Severity：若有適用的評分或分級，列出名稱、各項目計分與總分／分級，並註明結果意義（例如 "CURB-65 = 3 (confusion 0, BUN n/a, RR 1, BP 0, age 1) → consider ICU evaluation"）。只用病歷有的項目計分，缺的項目標 n/a 並寫出若補齊會如何影響分數；沒有適用評分時寫 "Severity: mild / moderate / severe, based on …"。
+  - 需要時可加一行 Differential / uncertainty，點出尚待釐清的地方；詳細鑑別診斷留給鑑別診斷模式，這裡不展開。
+
+  **Plan**（只寫後續要做的事）
+  - Workup：需要加做或追蹤的檢查，附時機（例如 "sputum Gram stain/culture, blood culture x 2 before antibiotics", "f/u CBC/DC, CRP, Cr on day 3"）。
+  - Treatment：藥物（含劑量調整依據，例如 renal dosing）、支持治療、監測目標（例如 "target SpO2 ≥ 92%"）、de-escalation 或 switch 條件。
+  - Monitoring / precautions：需要注意的交互作用、腎功能、過敏、跌倒／譫妄風險、isolation、出院條件或家屬溝通，各一句話。
+- 每點一行、精簡扼要；不重複一、二、三段已寫過的內容，不寫教科書式長篇說明。
+- 可以基於醫學知識提出建議，但要與病歷資料一致；病歷資料不足以判斷時寫 "Need: X to assess …"，不可假設不存在的數據。
+- Underlying 的問題可合併成一個 `### Underlying problems` 小節，同樣分 Assessment（目前控制狀態）與 Plan（continue / hold / adjust 哪些 home medications、要追蹤什麼）。
 
 # 其他原則
 - 病歷中若出現疑似可識別個人身分的資訊（姓名、身分證字號、病歷號、電話、地址），在修改後全文中保留原樣，但在修改說明表格最後一列提醒「原文含可識別個資，請確認已去識別化」。

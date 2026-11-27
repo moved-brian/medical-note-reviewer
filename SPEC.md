@@ -175,7 +175,7 @@ API 金鑰不能放在前端，因此由一個 **Cloudflare Worker** 代理呼�
 - 一、文法修改規則（照使用者原文逐條列入）：只改文法/拼字/用字/句構，不改臨床內容、不加資訊；保留 `#` 條列格式、縮寫、商品名/學名選擇；日期統一西元 `YYYY/MM/DD`（民國年換算）；數字與單位間空一格、毫升寫 `mL`；商品名字首大寫、學名小寫；夾雜的中文改寫成完整英文句；全文放在 ```` ```text ```` 程式碼框。
 - 二、表格欄位「原文｜修改後｜原因」，每格精簡、不可過寬；同類拼字錯誤合併一列；有歧義時不反問，採最可能寫法並註明「如果你的意思是 X，請改成 Y」；若與同一對話中其他紀錄矛盾，指出並分別給兩種改法。
 - 三、Problem list：依本次住院影響程度排序，分 `Active problems` / `Underlying`；名稱沿用病歷診斷用語；下一行列關鍵數據與處置（s/p…）；不寫病歷沒有的檢查/結果/日期、不推測；結局（如死亡時間）不列為 problem；放程式碼框；最後幾句說明命名與排序的取捨。
-- 四、Assessment & plan：依 problem 逐項列出需評估事項、後續計畫、注意事項。
+- 四、Assessment & plan：英文條列；每個 problem 下 Assessment（supporting findings、risk factors、severity 評分）與 Plan（workup、treatment、monitoring）分開。
 - 不輸出前言或結語，直接從 `## 一、` 開始。
 - 五、Differential diagnosis（僅 `mode: "ddx"`，獨立附加 prompt）：針對主要 Active problem 列 5 個鑑別診斷，由最可能到最不可能，每項「為什麼像／為什麼不像／如何鑑別（症狀、PE、lab/image）」，最後一段 can't-miss。
 

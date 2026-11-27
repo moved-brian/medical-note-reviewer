@@ -11,7 +11,7 @@
 
 ## 功能
 
-- 四個輸出段落，固定順序與標題：一、修改後全文／二、修改說明／三、Problem list／四、Assessment & plan
+- 四個輸出段落，固定順序與標題：一、修改後全文／二、修改說明／三、Problem list／四、Assessment & plan（英文條列，每個 problem 的 Assessment 與 Plan 分開：符合依據、risk factors、severity 評分；後續檢查與治療）
 - 文字輸入（可貼上，或拖放 `.txt` / `.md` 檔）與圖片輸入（最多 4 張，前端縮圖後送出，Claude vision 先轉錄再處理）
 - 多輪比對：同一頁連續貼入第二、第三份紀錄，Claude 可比對同一對話中的紀錄是否矛盾
 - **鑑別診斷按鈕（「列出鑑別診斷」）**：四段完成後才出現，點擊另外呼叫一次 API（effort 固定 high），列出 5 個 differential diagnosis，每項含「為什麼像／為什麼不像／如何鑑別」與 can't-miss 提醒
