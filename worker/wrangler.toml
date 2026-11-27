@@ -9,8 +9,8 @@ BUDGET_USD = "90"
 # 每月重置日（對齊 Anthropic 發放額度的日期）與時區（台灣 +8）
 BUDGET_RESET_DAY = "26"
 BUDGET_TZ_OFFSET_HOURS = "8"
-# 逗號分隔；支援 * 萬用字元（不跨越 "/"）。部署前把 YOUR_USER 換成你的 GitHub 帳號。
-ALLOWED_ORIGINS = "https://YOUR_USER.github.io,http://localhost:*,http://127.0.0.1:*"
+# 逗號分隔；支援 * 萬用字元（不跨越 "/"）。只含協定與網域，不含路徑。
+ALLOWED_ORIGINS = "https://moved-brian.github.io,http://localhost:*,http://127.0.0.1:*"
 RATE_LIMIT_PER_HOUR = "30"
 DEFAULT_MODEL = "claude-opus-5-5"
 
