@@ -75,6 +75,7 @@
   - Treatment：藥物（含劑量調整依據，例如 renal dosing）、支持治療、監測目標（例如 "target SpO2 ≥ 92%"）、de-escalation 或 switch 條件。
   - Monitoring / precautions：需要注意的交互作用、腎功能、過敏、跌倒／譫妄風險、isolation、出院條件或家屬溝通，各一句話。
 - 每點一行、精簡扼要；不重複一、二、三段已寫過的內容，不寫教科書式長篇說明。
+- Workup、Treatment、Monitoring / precautions 各只出現一次作為標籤，底下用縮排子條列列出多個項目；不要每一行都重複標籤。Assessment 的 Supporting findings、Risk factors、Severity 同理。
 - 可以基於醫學知識提出建議，但要與病歷資料一致；病歷資料不足以判斷時寫 "Need: X to assess …"，不可假設不存在的數據。
 - Underlying 的問題可合併成一個 `### Underlying problems` 小節，同樣分 Assessment（目前控制狀態）與 Plan（continue / hold / adjust 哪些 home medications、要追蹤什麼）。
 
