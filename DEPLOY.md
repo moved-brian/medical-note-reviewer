@@ -1,234 +1,164 @@
 # 部署指南（DEPLOY）
 
-本文說明如何把「病歷英文修訂助手」部署到 Cloudflare Workers（後端）與 GitHub Pages（前端）。
+本文為管理者的操作手冊，依序完成即可上線「免後端版」（GitHub Pages + 加密 API key）。架構與安全取捨請先閱讀 [README.md](README.md)。
 
 > 除非另有說明，所有 PowerShell 指令皆在專案根目錄執行。
 
-## 前置條件
+## 1. 前置條件
 
-1. **Node.js ≥ 20**：執行 `node -v` 確認版本。
-2. **Cloudflare 帳號**（免費方案即可）。
-3. **GitHub 帳號**。
-4. **Anthropic API key**：於 Anthropic Console 建立，請勿使用其他服務的金鑰。
-5. **Git**：用於推送到 GitHub。
+- GitHub 帳號：已設定為 `moved-brian`，且已安裝並登入 `gh` CLI。repo 為 <https://github.com/moved-brian/medical-note-reviewer>，GitHub Pages 已指向 `main` 分支的 `/docs`。
+- Anthropic Console 帳號，且 Max 方案每月會發放 API 促銷額度（USD 100）。
+- Git。可先確認登入狀態：
 
 ```powershell
-node -v
+gh auth status
 ```
 
-## 一、Cloudflare Worker 後端
+## 2. 在 Console 建立 API key
 
-1. 進入 worker 目錄：
+1. 登入 Anthropic Console → **Get API key** → **Create Key**，命名例如 `medical-note-reviewer`，複製金鑰（只顯示一次）。
+2. 到 **Billing** 確認：Promotional credits 有每月 USD 100，**購買餘額為 0、auto-reload 為 OFF**。
+3. 記下 credit 的 **Date granted**（預設 26 日）；若不同，請修改 `docs/config.js` 的 `BUDGET_RESET_DAY`。
+
+> **警告：永遠不要開啟 auto-reload，也不要購買 credits。** 免後端版的 key 可被知道密碼者取出，額度用完 API 會自動拒絕，這是唯一能保證不被刷卡的硬上限。
+
+## 3. 產生密文
+
+1. 開啟 `https://moved-brian.github.io/medical-note-reviewer/setup.html`（或直接以瀏覽器開啟本機檔案 `docs\setup.html`）。此工具完全在瀏覽器內執行，不傳送任何資料。
+2. 貼上 API key，並輸入**至少 16 字、隨機**的共用密碼（輸入兩次）。
+3. 按「產生」，再按「複製輸出」。
+
+## 4. 寫入 secret.js 並推送
+
+1. 以記事本開啟 `docs\secret.js`，**整個內容取代**為剛才複製的輸出後存檔：
+
+```powershell
+notepad docs\secret.js
+```
+
+2. 加入變更：
+
+```powershell
+git add docs/secret.js
+```
+
+3. 提交：
+
+```powershell
+git commit -m "Add encrypted API key"
+```
+
+4. 推送：
+
+```powershell
+git push
+```
+
+## 5. 驗證與通知同事
+
+1. 等約 1 分鐘讓 GitHub Pages 重新發布，開啟 <https://moved-brian.github.io/medical-note-reviewer/>。
+2. 貼入 `samples\sample-note.md` 的內容（已去識別化），按送出，在詢問時輸入密碼；能看到結果串流即成功。
+3. 通知同事：**口頭或當面**告知網址與密碼，不要寫在 email、群組或 repo。同事只有在自己的電腦上才勾選「記住」。
+
+## 6. 日常維運
+
+### 更換密碼或金鑰
+
+重複第 3、4 步：用新密碼（或新 key）重新產生並取代 `docs/secret.js`，commit 並 push。已記住舊密碼的瀏覽器會提示「無法解開目前的金鑰，請重新輸入」。
+
+### 撤銷外洩的金鑰
+
+**換密碼無法讓已經取出 key 的人失效。** 懷疑外洩時：
+
+1. 在 Console 建立新 key，並**立即撤銷（revoke）舊 key**。
+2. 用新 key 與新密碼重跑第 3、4 步。
+3. 到 Console 檢查用量是否有異常。
+
+### 重設預算估算
+
+預算是各瀏覽器自己在 `localStorage` 累計。設定抽屜的「清除此瀏覽器記住的密碼」**只清除密碼**，不會清除花費。若要重設，請在該瀏覽器的開發者工具（F12）→ Application → Local Storage 刪除形如 `spent:YYYY-MM-DD` 的項目，或清除該網站資料。重設估算不影響 Anthropic 實際額度。
+
+### 修改 prompt
+
+直接編輯 `prompts/system-prompt.md` 或 `prompts/ddx-prompt.md`，然後重新產生並提交：
+
+```powershell
+node scripts/build-prompts.mjs
+```
+
+```powershell
+git add -A prompts docs/prompts.js worker/src/prompt.ts
+```
+
+```powershell
+git commit -m "Update prompts"
+```
+
+```powershell
+git push
+```
+
+## 7. 本機開發
+
+1. 啟動靜態伺服器（`localhost` 可使用 WebCrypto）：
+
+```powershell
+python -m http.server 8080 --directory docs
+```
+
+2. 開啟 <http://localhost:8080>。改完 prompt 後請先執行 `node scripts/build-prompts.mjs`。
+
+## 8. 常見問題
+
+| 訊息或現象 | 原因與處理 |
+|---|---|
+| 「此站台尚未設定金鑰」 | `docs/secret.js` 仍是 `null`。完成第 3、4 步，並確認已 push、等 Pages 發布。 |
+| 「密碼錯誤」 | 密碼不符（AES-GCM 驗證失敗）。向管理者確認；若剛更換密碼，清除已記住的密碼後重新輸入。 |
+| 401，「金鑰無效或已被撤銷」 | key 已被撤銷或貼錯。重新建立 key 並重跑第 3、4 步。 |
+| 429，Anthropic 速率限制 | 等幾十秒再試。 |
+| 「Anthropic 額度已用完」 | 本月促銷額度耗盡，等下次發放日。**不要儲值或開 auto-reload。** |
+| 「本月預算已用完」 | 該瀏覽器的估算達 `MONTHLY_BUDGET_USD`；可調高 `docs/config.js` 或依上節重設估算。 |
+| 無法解鎖／WebCrypto 不可用 | 頁面必須在 `https` 或 `localhost` 下開啟，用 `http://` 區網位址或 `file://` 會失敗；請改用新版 Chrome/Edge/Safari。 |
+| 修改後網頁沒變 | Pages 發布需約 1 分鐘；強制重新整理（Ctrl+F5）。 |
+
+## 9. 進階選項：Cloudflare Worker
+
+Worker 版把 API key 留在伺服器端（不進瀏覽器），並提供 Durable Object 強一致的全科室共用預算與每 IP 速率限制；適合人數較多或不能接受「知道密碼就拿得到 key」的情境。
+
+> **重要：目前 `docs/app.js` 是針對免後端版撰寫，直接呼叫 Anthropic API，不會連到 Worker。** 若要改用 Worker，需從 git 歷史取回先前連接 Worker 的前端（`cf23937` 或更早版本的 `docs/app.js`、`docs/index.html`），本文不涵蓋該切換步驟。`worker/` 目錄本身仍可部署。
+
+以下為濃縮步驟（皆在 `worker/` 目錄執行，需 Node.js ≥ 20、Cloudflare 帳號）：
+
+1. 安裝並登入：
 
 ```powershell
 cd worker
 ```
-
-2. 安裝相依套件：
 
 ```powershell
 npm install
 ```
 
-3. 登入 Cloudflare（會開啟瀏覽器授權）：
-
 ```powershell
 npx wrangler login
 ```
 
-4. 設定 Anthropic API 金鑰。指令會提示輸入，貼上後按 Enter；金鑰不會顯示於畫面：
+2. 設定 secrets（依提示貼上，不會顯示於畫面）：
 
 ```powershell
 npx wrangler secret put ANTHROPIC_API_KEY
 ```
 
-5. 設定同事共用的存取密碼 `ACCESS_TOKEN`（請自訂一組夠長的隨機字串）：
-
 ```powershell
 npx wrangler secret put ACCESS_TOKEN
 ```
 
-6. 編輯 `worker/wrangler.toml` 的 `[vars]` 區段。範例如下：
-
-```toml
-[vars]
-BUDGET_USD = "90"            # 每月上限（USD）
-BUDGET_RESET_DAY = "26"      # 每月重置日，對齊 Console 發放促銷額度的日期
-BUDGET_TZ_OFFSET_HOURS = "8" # 台灣時區
-ALLOWED_ORIGINS = "https://<你的GitHub帳號>.github.io,http://localhost:8080"
-RATE_LIMIT_PER_HOUR = "30"
-DEFAULT_MODEL = "claude-opus-5-5"
-```
-
-   - `ALLOWED_ORIGINS` **必須包含** GitHub Pages 的 origin：`https://<你的GitHub帳號>.github.io`（只含協定與網域，不含路徑、不含結尾斜線）。
-   - `http://localhost:8080` 供本機開發使用，正式環境可省略。
-
-7. 部署 Worker：
+3. 編輯 `wrangler.toml` 的 `[vars]`：`BUDGET_USD = "90"`、`BUDGET_RESET_DAY = "26"`、`BUDGET_TZ_OFFSET_HOURS = "8"`、`RATE_LIMIT_PER_HOUR = "30"`、`DEFAULT_MODEL = "claude-opus-5-5"`，以及 `ALLOWED_ORIGINS`（必須含 `https://moved-brian.github.io`，不含路徑與結尾斜線；本機開發加 `http://localhost:8080`）。
+4. 部署，記下輸出的 `https://<worker名稱>.<子網域>.workers.dev`：
 
 ```powershell
 npx wrangler deploy
 ```
 
-   首次部署時，Wrangler 會依 `wrangler.toml` 的 migrations 設定自動建立 Durable Object（`BudgetCounter`，SQLite），無須另外操作。
-
-8. 部署完成後，終端機會顯示 `https://<worker名稱>.<子網域>.workers.dev`。複製此網址，稍後填入前端的 `WORKER_URL`。
-
-9. （選用）驗證後端是否正常回應。將 `<ACCESS_TOKEN>` 換成第 5 步設定的值：
-
-```powershell
-Invoke-RestMethod -Uri "https://<worker名稱>.<子網域>.workers.dev/api/status" -Headers @{ Authorization = "Bearer <ACCESS_TOKEN>" }
-```
-
-10. 回到專案根目錄：
-
-```powershell
-cd ..
-```
-
-## 二、Anthropic Console 確認額度（強烈建議）
-
-1. 登入 Anthropic Console → **Billing**，確認 Promotional credits 清單中有每月 USD 100 的「API credit (Max)」，並記下 **Date granted** 的日期（例如 26 日）；`wrangler.toml` 的 `BUDGET_RESET_DAY` 要和它一致。
-2. 確認 **auto-reload 保持關閉**、購買餘額為 0。這樣額度用完 API 就會停止，不會自動刷卡。
-3. （選用）在 Settings → Limits 設定 monthly spend limit 與 email 通知，作為額外保險。
-
-## 三、推送到 GitHub
-
-1. 初始化本機 Git 儲存庫：
-
-```powershell
-git init
-```
-
-2. 加入所有檔案。`.gitignore` 會排除 `.dev.vars` 與 `node_modules/` 等不應上傳的檔案：
-
-```powershell
-git add .
-```
-
-3. 檢查待提交的清單，確認沒有 `.dev.vars` 或其他含金鑰的檔案：
-
-```powershell
-git status
-```
-
-4. 建立提交：
-
-```powershell
-git commit -m "chore: initial commit"
-```
-
-5. 在 GitHub 網頁上建立一個空的新 repository（例如 `<repo>`），不要勾選 README 或 .gitignore 初始化選項。
-
-6. 將預設分支命名為 `main`：
-
-```powershell
-git branch -M main
-```
-
-7. 加入遠端儲存庫（請替換為你的帳號與 repo 名稱）：
-
-```powershell
-git remote add origin https://github.com/<你的GitHub帳號>/<repo>.git
-```
-
-8. 推送：
-
-```powershell
-git push -u origin main
-```
-
-## 四、啟用 GitHub Pages
-
-1. 進入 GitHub repository → **Settings** → **Pages**。
-2. 於 **Build and deployment** 的 Source 選擇 **Deploy from a branch**。
-3. Branch 選 **`main`**，資料夾選 **`/docs`**，按 **Save**。
-4. 等待約 1 至 2 分鐘，頁面上方會顯示網址：`https://<你的GitHub帳號>.github.io/<repo>/`。
-
-## 五、前端設定
-
-建議管理者先把 Worker 網址寫進 `docs/config.js`，commit 後同事就只需要輸入共用密碼：
-
-```js
-window.APP_CONFIG = { WORKER_URL: "https://<worker名稱>.<子網域>.workers.dev" };
-```
-
-每位同事第一次使用：
-
-1. 開啟 GitHub Pages 網址。
-2. 點選右上角的齒輪圖示，開啟設定抽屜。
-3. 填入 `ACCESS_TOKEN`（第一節第 5 步設定的值）。若 `config.js` 沒填，也要填 `WORKER_URL`（第一節第 8 步的網址）。
-4. 點選「測試連線」，確認預算列顯示「本月已用 $x / $90 · MM/DD 重置」。
-
-> `ACCESS_TOKEN` 會儲存於瀏覽器 `localStorage`，僅供同科室使用，請勿於公用電腦保存。
-
-## 六、本機開發
-
-1. 建立本機環境變數檔（由範例複製）：
-
-```powershell
-Copy-Item worker\.dev.vars.example worker\.dev.vars
-```
-
-2. 以記事本編輯 `worker\.dev.vars`，填入 `ANTHROPIC_API_KEY` 與 `ACCESS_TOKEN`。此檔已列入 `.gitignore`，請勿提交：
-
-```powershell
-notepad worker\.dev.vars
-```
-
-3. 啟動 Worker 本機服務（會佔用此終端機，預設位於 `http://localhost:8787`）：
-
-```powershell
-cd worker
-```
-
-```powershell
-npx wrangler dev
-```
-
-4. 另開一個終端機，回到專案根目錄，啟動前端靜態伺服器（預設位於 `http://localhost:8080`）：
-
-```powershell
-npx serve docs -l 8080
-```
-
-5. 開啟 `http://localhost:8080`，於設定抽屜將 `WORKER_URL` 設為 `http://localhost:8787`，`ACCESS_TOKEN` 與 `.dev.vars` 中的值相同。
-
-## 七、常見問題
-
-### CORS 錯誤（console 出現 "blocked by CORS policy"）
-
-- 確認 `ALLOWED_ORIGINS` 包含前端的 origin：`https://<你的GitHub帳號>.github.io`。注意不要加入路徑 `/<repo>/`，也不要加結尾斜線。
-- 修改 `wrangler.toml` 後必須重新部署：`npx wrangler deploy`。
-- 本機開發時，`ALLOWED_ORIGINS` 需包含 `http://localhost:8080`。
-
-### 401 `unauthorized`
-
-- `ACCESS_TOKEN` 不符。確認設定抽屜中的值與 Worker secret 相同。
-- 若要更換密碼，重新執行 `npx wrangler secret put ACCESS_TOKEN`（會覆蓋舊值，並需同步更新所有同事的設定）。
-
-### 402 `budget_exceeded`
-
-- 已花費加上已預留的金額達到 `BUDGET_USD`，服務自動停止，前端預算區塊會變紅並停用送出鈕。
-- 處理方式見下方「如何重設預算計數器」。另請至 Anthropic Console 確認實際花費與 spend limit。
-
-### 429 `rate_limited`
-
-- 同一 IP 於一小時內超過 `RATE_LIMIT_PER_HOUR`（預設 30）次請求。請稍後再試，或調高 `wrangler.toml` 中的數值後重新部署。
-
-### 400 `bad_request`
-
-- 病歷文字超過 60,000 字元、圖片超過單張 5 MB 或超過 4 張、或 `messages` 格式不符規格。請縮短內容或重新壓縮圖片。
-
-### 500 `internal` / `upstream`
-
-- `upstream` 表示 Anthropic 端回錯。可於 worker 目錄執行 `npx wrangler tail` 即時查看 Worker 日誌，並至 Anthropic 官方狀態頁確認服務狀況。
-
-```powershell
-npx wrangler tail
-```
-
-### 如何重設預算計數器
-
-> **TODO**：目前尚未提供管理端點（admin endpoint）。暫定作法為重新部署並改用新的 Durable Object 名稱，或請專案維護者協助。待維護者補上管理端點後，本節再更新。
->
-> 注意：重設 Worker 內的計數器**不會**退還 Anthropic 已實際計費的金額，請以 Anthropic Console 的實際用量為準。
+5. 本機開發 Worker：複製 `.dev.vars.example` 為 `.dev.vars`（已列入 `.gitignore`，勿提交）並填入金鑰，再執行 `npx wrangler dev`。
+6. Worker 的預算以 Durable Object 計數，錯誤碼 `401` 密碼不符、`402` 預算用盡、`429` 速率限制；可用 `npx wrangler tail` 查看日誌。目前沒有重設預算計數器的管理端點，重設 Worker 計數不會退還 Anthropic 已計費的金額。

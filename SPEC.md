@@ -2,6 +2,8 @@
 
 > 本文件是整個專案的「單一事實來源」。前端、後端、文件三組人各自依此實作，互不等待。
 
+> **2026/11/28 架構變更：改為「免後端版」為預設。** 使用者決定不部署 Cloudflare。API key 以共用密碼加密（PBKDF2-SHA256 + AES-256-GCM）後放在 `docs/secret.js`，瀏覽器輸入密碼解密後直接呼叫 Anthropic API（`anthropic-dangerous-direct-browser-access`）。預算改為每個瀏覽器各自估算。`worker/` 保留為進階選項，但目前的 `docs/app.js` 只支援直連模式。以下 §3–§5 的 Worker 合約描述的是進階選項；prompt 的單一來源改為 `prompts/*.md`，由 `scripts/build-prompts.mjs` 產生 `docs/prompts.js` 與 `worker/src/prompt.ts`。
+
 ## 1. 目標
 
 一個放在 GitHub Pages 的靜態網頁，讓同事貼上英文住院病歷（或上傳病歷截圖／照片），

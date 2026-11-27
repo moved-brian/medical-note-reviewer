@@ -5,15 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>病歷英文修訂助手</title>
 <link rel="stylesheet" href="style.css">
-<script src="config.js" onerror="void 0"></script>
+<script src="config.js"></script>
+<script src="crypto.js"></script>
+<script src="prompts.js"></script>
+<script src="secret.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
 </head>
 <body>
 <header class="topbar">
   <h1>病歷英文修訂助手</h1>
-  <div class="budget" id="budget" title="預算使用狀況">
-    <span id="budgetText">已用 — / —</span>
+  <div class="budget" id="budget" title="此瀏覽器本月的估算花費">
+    <span id="budgetText">本月已用 — / —</span>
     <div class="bar"><div id="budgetFill"></div></div>
   </div>
   <button id="settingsBtn" class="icon-btn" aria-label="開啟設定" title="設定">⚙</button>
@@ -34,7 +37,7 @@
       <button id="newBtn">新病歷（清除對話）</button>
       <span class="badge" id="convBadge">目前對話：0 份紀錄</span>
     </div>
-    <div class="hint">Ctrl+Enter 送出</div>
+    <div class="hint">Ctrl+Enter 送出 · 第一次送出會要求輸入共用密碼</div>
   </section>
 
   <section class="card" id="resultCard" hidden>
@@ -59,29 +62,42 @@
 <div id="overlay" class="overlay" hidden></div>
 <aside id="drawer" class="drawer" aria-hidden="true" aria-label="設定">
   <div class="drawer-head"><h2>設定</h2><button id="closeSettings" class="icon-btn" aria-label="關閉設定">✕</button></div>
-  <label for="setUrl">WORKER_URL</label>
-  <input id="setUrl" type="url" placeholder="https://xxx.workers.dev" autocomplete="off">
-  <label for="setToken">ACCESS_TOKEN</label>
-  <div class="row">
-    <input id="setToken" type="password" autocomplete="off">
-    <button id="toggleToken" type="button">顯示</button>
-  </div>
-  <p class="small">此密碼儲存在本機瀏覽器 localStorage；它是同科室共用密碼，不是高機密資訊，請勿在公用電腦儲存。</p>
   <label for="setModel">模型</label>
   <select id="setModel">
     <option value="claude-opus-5-5">Opus 5.5（品質優先）</option>
     <option value="claude-sonnet-5-5">Sonnet 5.5（省錢）</option>
   </select>
-  <label for="setEffort">Effort</label>
+  <label for="setEffort">Effort（主要四段）</label>
   <select id="setEffort">
-    <option value="high">high</option>
     <option value="medium">medium</option>
+    <option value="high">high</option>
   </select>
+  <label>共用密碼</label>
+  <p class="small" id="pwState">尚未輸入</p>
   <div class="row">
-    <button id="saveBtn" class="primary">儲存</button>
-    <button id="testBtn">測試連線</button>
+    <button id="forgetPwBtn">清除此瀏覽器記住的密碼</button>
   </div>
+  <p class="small">密碼用來在你的瀏覽器裡解開加密的 API key，之後直接呼叫 Anthropic，不經過任何中間伺服器。知道密碼的人等同拿到金鑰，請勿外流、請勿在公用電腦勾選「記住」。</p>
+  <div class="row" style="margin-top:12px">
+    <button id="saveBtn" class="primary">儲存</button>
+  </div>
+  <p class="small">管理者：更換金鑰或密碼請用 <a href="setup.html">setup.html</a>。</p>
 </aside>
+
+<dialog id="pwDialog" aria-labelledby="pwTitle">
+  <form method="dialog" id="pwForm">
+    <h2 id="pwTitle">輸入共用密碼</h2>
+    <p class="small">密碼只用來在本機解開金鑰，不會被送出。</p>
+    <input id="pwInput" type="password" autocomplete="current-password" required autofocus>
+    <label class="chk"><input type="checkbox" id="pwRemember"> 在此瀏覽器記住密碼（公用電腦請勿勾選）</label>
+    <p id="pwError" class="small err" hidden>密碼錯誤，請再試一次。</p>
+    <div class="row">
+      <button type="submit" class="primary" id="pwOk">確定</button>
+      <button type="button" id="pwCancel">取消</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="toasts" class="toasts" aria-live="assertive"></div>
 <script src="app.js"></script>
 </body>

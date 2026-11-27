@@ -62,3 +62,10 @@ button.danger{color:var(--danger);border-color:var(--danger)}
 .ddx-bar{margin-top:14px;padding-top:12px;border-top:1px dashed var(--bd)}
 .ddx-bar .hint{margin-top:0}
 #ddx{margin-top:8px}
+dialog#pwDialog{border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--fg);padding:20px;width:min(420px,calc(100% - 32px))}
+dialog#pwDialog::backdrop{background:rgba(0,0,0,.45)}
+dialog#pwDialog h2{margin:0 0 6px;font-size:18px}
+dialog#pwDialog input[type=password]{margin:8px 0}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:6px 0 10px}
+.chk input{width:auto}
+.err{color:var(--danger)}

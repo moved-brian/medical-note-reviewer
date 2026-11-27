@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>金鑰加密工具</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  main{max-width:760px}
+  .out{width:100%;min-height:150px;font:13px/1.5 ui-monospace,Consolas,monospace}
+  ol li{margin-bottom:6px}
+  .ok{color:var(--ok);font-weight:600}
+  .bad{color:var(--danger);font-weight:600}
+</style>
+</head>
+<body>
+<header class="topbar"><h1>金鑰加密工具（管理者用）</h1><a href="./" class="small">← 回主頁</a></header>
+<div class="notice" role="note">本頁所有運算都在你的瀏覽器本機完成，不會把金鑰或密碼傳到任何地方。網路斷線也能用。</div>
+<main>
+  <section class="card">
+    <h2>步驟</h2>
+    <ol>
+      <li>到 Anthropic Console 建立 API key。</li>
+      <li>想一組 <strong>16 字以上</strong> 的共用密碼，只口頭或當面告訴同事，不要寫進 repo。</li>
+      <li>在下方輸入兩者，按「產生」，把輸出的整段內容<strong>取代</strong> <code>docs/secret.js</code> 的全部內容。</li>
+      <li>commit 並推上 GitHub，約一分鐘後主頁就能用密碼解鎖。</li>
+      <li>要換金鑰或換密碼：重做一次即可；舊金鑰記得到 Console 撤銷。</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <label for="apiKey">Anthropic API key</label>
+    <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-api03-...">
+    <label for="pw">共用密碼（16 字以上）</label>
+    <input id="pw" type="password" autocomplete="off">
+    <label for="pw2">再輸入一次密碼</label>
+    <input id="pw2" type="password" autocomplete="off">
+    <div class="row" style="margin-top:12px">
+      <button id="genBtn" class="primary">產生</button>
+      <button id="copyBtn" disabled>複製輸出</button>
+      <span id="status" class="small"></span>
+    </div>
+    <label for="out">輸出（貼到 docs/secret.js）</label>
+    <textarea id="out" class="out" readonly></textarea>
+  </section>
+
+  <section class="card">
+    <h2>驗證現有的 secret.js</h2>
+    <p class="small">輸入密碼，測試目前部署的 <code>secret.js</code> 能否解開（只顯示金鑰前後幾個字）。</p>
+    <label for="pwTest">共用密碼</label>
+    <div class="row"><input id="pwTest" type="password" autocomplete="off"><button id="testBtn">測試</button></div>
+    <p id="testOut" class="small"></p>
+  </section>
+</main>
+<div id="toasts" class="toasts" aria-live="assertive"></div>
+<script src="crypto.js"></script>
+<script src="secret.js" onerror="void 0"></script>
+<script>
+(function(){
+  const $ = (id) => document.getElementById(id);
+  const status = (t, cls) => { $("status").textContent = t; $("status").className = "small " + (cls || ""); };
+  $("genBtn").addEventListener("click", async () => {
+    const key = $("apiKey").value.trim(), pw = $("pw").value, pw2 = $("pw2").value;
+    if (!/^sk-ant-/.test(key)) return status("金鑰格式看起來不對（應以 sk-ant- 開頭）", "bad");
+    if (pw.length < 16) return status("密碼至少 16 字", "bad");
+    if (pw !== pw2) return status("兩次密碼不一致", "bad");
+    status("加密中…");
+    try {
+      const blob = await KeyCrypto.encrypt(key, pw);
+      // 自我驗證：立刻用同一密碼解回來
+      const back = await KeyCrypto.decrypt(blob, pw);
+      if (back !== key) throw new Error("自我驗證失敗");
+      $("out").value =
+        "// 由 setup.html 產生的加密金鑰（AES-256-GCM，PBKDF2-SHA256 " + blob.iterations + " 次）。沒有共用密碼解不開。\n" +
+        "window.ENCRYPTED_KEY = " + JSON.stringify(blob, null, 2) + ";\n";
+      $("copyBtn").disabled = false;
+      status("完成。請把輸出整段取代 docs/secret.js，commit 後推上 GitHub。", "ok");
+      $("apiKey").value = ""; $("pw").value = ""; $("pw2").value = "";
+    } catch (e) { status("失敗：" + e.message, "bad"); }
+  });
+  $("copyBtn").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("out").value); status("已複製", "ok"); }
+    catch (e) { $("out").select(); status("請手動複製（Ctrl+C）", ""); }
+  });
+  $("testBtn").addEventListener("click", async () => {
+    const out = $("testOut");
+    if (!window.ENCRYPTED_KEY) { out.textContent = "目前的 secret.js 沒有金鑰（ENCRYPTED_KEY 為空）。"; out.className = "small bad"; return; }
+    out.textContent = "解密中…"; out.className = "small";
+    try {
+      const k = await KeyCrypto.decrypt(window.ENCRYPTED_KEY, $("pwTest").value);
+      out.textContent = "密碼正確，金鑰：" + k.slice(0, 12) + "…" + k.slice(-4);
+      out.className = "small ok";
+    } catch (e) { out.textContent = "密碼錯誤，或 secret.js 已損壞。"; out.className = "small bad"; }
+    $("pwTest").value = "";
+  });
+})();
+</script>
+</body>
+</html>

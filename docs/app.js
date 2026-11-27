@@ -1,48 +1,56 @@
 "use strict";
 (function () {
   const $ = (id) => document.getElementById(id);
-  const LS = { url: "worker_url", token: "access_token", model: "model", effort: "effort" };
-  const MAX_IMAGES = 4;
+  const CFG = Object.assign(
+    { DEFAULT_MODEL: "claude-opus-5-5", DEFAULT_EFFORT: "medium", MONTHLY_BUDGET_USD: 90, BUDGET_RESET_DAY: 26, MAX_IMAGES: 4 },
+    window.APP_CONFIG || {},
+  );
+  const LS = { model: "model", effort: "effort", pw: "shared_pw" };
+  const SS = { pw: "shared_pw" };
   const hasMd = typeof window.marked !== "undefined" && typeof window.DOMPurify !== "undefined";
+  const PROMPTS = window.PROMPTS || {};
+  const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+  const MAX_TOKENS = 16000;
+  const MODELS = ["claude-opus-5-5", "claude-sonnet-5-5"];
+
+  // USD / 1M tokens；cache write = input × 1.25。fallback 模型只用於計價
+  const PRICING = {
+    "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2 },
+    "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1 },
+    "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5 },
+    "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5 },
+  };
 
   // ---------- state ----------
   const state = {
     messages: [],      // Anthropic-style messages
     images: [],        // {data, media_type, url}
-    history: [],       // prior assistant markdown, shown collapsed
+    history: [],       // prior results, shown collapsed
     currentMd: "",
-    ddxMd: "",         // differential diagnosis markdown for the current record
+    ddxMd: "",
     streaming: false,
     budgetOver: false,
     abort: null,
-    lastCost: null,
+    apiKey: null,      // 解密後的金鑰，只放記憶體
   };
 
   // ---------- helpers ----------
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
-  function workerUrl() {
-    const v = lsGet(LS.url) || (window.APP_CONFIG && window.APP_CONFIG.WORKER_URL) || "";
-    return v.trim().replace(/\/+$/, "");
-  }
-  function token() { return lsGet(LS.token) || ""; }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+  function ssGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+  function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+  function ssDel(k) { try { sessionStorage.removeItem(k); } catch (e) { /* ignore */ } }
   function toast(msg, type) {
     const el = document.createElement("div");
     el.className = "toast" + (type === "error" ? " error" : "");
     el.textContent = msg;
     $("toasts").appendChild(el);
-    setTimeout(() => el.remove(), type === "error" ? 6000 : 3500);
+    setTimeout(() => el.remove(), type === "error" ? 7000 : 3500);
   }
   function money(n, d) { return "$" + Number(n).toFixed(d == null ? 2 : d); }
-  function needConfig() {
-    if (!workerUrl()) { toast("請先在設定中填入 WORKER_URL", "error"); openDrawer(); return true; }
-    return false;
-  }
-  function headers(json) {
-    const h = { Authorization: "Bearer " + token() };
-    if (json) h["Content-Type"] = "application/json";
-    return h;
-  }
+  function model() { const m = lsGet(LS.model); return MODELS.includes(m) ? m : CFG.DEFAULT_MODEL; }
+  function effort() { const e = lsGet(LS.effort); return e === "high" || e === "medium" ? e : CFG.DEFAULT_EFFORT; }
 
   // ---------- markdown ----------
   function renderInto(el, md) {
@@ -85,35 +93,32 @@
     }
   }
 
-  // ---------- budget ----------
-  function resetLabel(iso) {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (isNaN(d)) return "";
-    return (d.getMonth() + 1) + "/" + d.getDate() + " 重置";
+  // ---------- budget（每個瀏覽器各自估算；週期每月 BUDGET_RESET_DAY 日 00:00 台灣時間重置）----------
+  const TZ = 8;
+  function clampDay(y, m, d) { const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return Math.min(Math.max(1, d), last); }
+  function localMidnightUtc(y, m, d) { return new Date(Date.UTC(y, m, clampDay(y, m, d)) - TZ * 3600e3); }
+  function currentPeriod(now) {
+    const day = Math.min(31, Math.max(1, Number(CFG.BUDGET_RESET_DAY) || 1));
+    const local = new Date(now.getTime() + TZ * 3600e3);
+    const y = local.getUTCFullYear(), m = local.getUTCMonth(), d = local.getUTCDate();
+    let start, end;
+    if (d >= clampDay(y, m, day)) { start = localMidnightUtc(y, m, day); end = localMidnightUtc(y, m + 1, day); }
+    else { start = localMidnightUtc(y, m - 1, day); end = localMidnightUtc(y, m, day); }
+    const sl = new Date(start.getTime() + TZ * 3600e3);
+    const key = sl.getUTCFullYear() + "-" + String(sl.getUTCMonth() + 1).padStart(2, "0") + "-" + String(sl.getUTCDate()).padStart(2, "0");
+    return { key, end };
   }
-  function setBudget(spent, budget, disabled, periodEnd) {
-    const over = !!disabled || (budget > 0 && spent >= budget);
+  function spentThisPeriod() { const p = currentPeriod(new Date()); return Number(lsGet("spent:" + p.key)) || 0; }
+  function addSpent(usd) { const p = currentPeriod(new Date()); lsSet("spent:" + p.key, String(spentThisPeriod() + usd)); }
+  function resetLabel() { const e = currentPeriod(new Date()).end; return (e.getMonth() + 1) + "/" + e.getDate() + " 重置"; }
+  function refreshBudget() {
+    const spent = spentThisPeriod(), budget = Number(CFG.MONTHLY_BUDGET_USD) || 0;
+    const over = budget > 0 && spent >= budget;
     state.budgetOver = over;
-    if (periodEnd) state.periodEnd = periodEnd;
-    const rl = resetLabel(state.periodEnd);
-    $("budgetText").textContent = (over ? "本月預算已用完" : "本月已用 " + money(spent) + " / " + money(budget, 0)) + (rl ? " · " + rl : "");
+    $("budgetText").textContent = (over ? "本月預算已用完" : "本月已用 " + money(spent) + " / " + money(budget, 0)) + " · " + resetLabel();
     $("budgetFill").style.width = Math.min(100, budget ? (spent / budget) * 100 : 0) + "%";
     $("budget").classList.toggle("over", over);
     updateButtons();
-  }
-  async function refreshStatus(quiet) {
-    if (!workerUrl()) return null;
-    try {
-      const r = await fetch(workerUrl() + "/api/status", { headers: headers(false) });
-      const j = await r.json().catch(() => null);
-      if (!r.ok) throw new Error((j && j.error && j.error.message) || "HTTP " + r.status);
-      setBudget(j.spent_usd, j.budget_usd, j.disabled, j.period_end);
-      return j;
-    } catch (e) {
-      if (!quiet) throw e;
-      return null;
-    }
   }
 
   // ---------- UI state ----------
@@ -146,15 +151,18 @@
   }
 
   // ---------- drawer ----------
+  function pwStateText() {
+    if (state.apiKey) return lsGet(LS.pw) ? "已解鎖（此瀏覽器已記住密碼）" : "已解鎖（本分頁有效）";
+    if (lsGet(LS.pw)) return "此瀏覽器已記住密碼";
+    return "尚未輸入";
+  }
   function openDrawer() {
-    $("setUrl").value = lsGet(LS.url) || (window.APP_CONFIG && window.APP_CONFIG.WORKER_URL) || "";
-    $("setToken").value = token();
-    $("setModel").value = lsGet(LS.model) || "claude-opus-5-5";
-    $("setEffort").value = lsGet(LS.effort) || "medium";
+    $("setModel").value = model();
+    $("setEffort").value = effort();
+    $("pwState").textContent = pwStateText();
     $("drawer").classList.add("open");
     $("drawer").setAttribute("aria-hidden", "false");
     $("overlay").hidden = false;
-    $("setUrl").focus();
   }
   function closeDrawer() {
     $("drawer").classList.remove("open");
@@ -162,10 +170,62 @@
     $("overlay").hidden = true;
   }
   function saveSettings() {
-    lsSet(LS.url, $("setUrl").value.trim());
-    lsSet(LS.token, $("setToken").value);
     lsSet(LS.model, $("setModel").value);
     lsSet(LS.effort, $("setEffort").value);
+  }
+  function forgetPassword() {
+    lsDel(LS.pw); ssDel(SS.pw); state.apiKey = null;
+    $("pwState").textContent = pwStateText();
+    toast("已清除密碼，下次送出會重新詢問");
+  }
+
+  // ---------- 密碼與金鑰 ----------
+  async function tryUnlock(pw) {
+    const k = await KeyCrypto.decrypt(window.ENCRYPTED_KEY, pw);
+    if (!/^sk-ant-/.test(k)) throw new Error("bad key");
+    state.apiKey = k;
+    return k;
+  }
+  function askPassword() {
+    return new Promise((resolve) => {
+      const dlg = $("pwDialog"), input = $("pwInput"), err = $("pwError"), remember = $("pwRemember");
+      input.value = ""; err.hidden = true; remember.checked = !!lsGet(LS.pw);
+      const form = $("pwForm");
+      const cleanup = () => { form.removeEventListener("submit", onSubmit); $("pwCancel").removeEventListener("click", onCancel); dlg.removeEventListener("cancel", onCancel); };
+      const onCancel = (e) => { if (e) e.preventDefault(); cleanup(); dlg.close(); resolve(null); };
+      const onSubmit = async (e) => {
+        e.preventDefault();
+        const pw = input.value;
+        if (!pw) return;
+        $("pwOk").disabled = true; err.hidden = true;
+        try {
+          await tryUnlock(pw);
+          if (remember.checked) { lsSet(LS.pw, pw); ssDel(SS.pw); } else { ssSet(SS.pw, pw); lsDel(LS.pw); }
+          cleanup(); dlg.close(); resolve(state.apiKey);
+        } catch (e2) {
+          err.hidden = false; input.select();
+        } finally { $("pwOk").disabled = false; }
+      };
+      form.addEventListener("submit", onSubmit);
+      $("pwCancel").addEventListener("click", onCancel);
+      dlg.addEventListener("cancel", onCancel);
+      dlg.showModal();
+      setTimeout(() => input.focus(), 0);
+    });
+  }
+  /** 取得可用的 API key：記憶體 → 已存密碼 → 跳對話框 */
+  async function getApiKey() {
+    if (!window.ENCRYPTED_KEY) {
+      toast("此站台尚未設定金鑰（docs/secret.js 為空），請管理者用 setup.html 產生。", "error");
+      return null;
+    }
+    if (state.apiKey) return state.apiKey;
+    const saved = lsGet(LS.pw) || ssGet(SS.pw);
+    if (saved) {
+      try { return await tryUnlock(saved); }
+      catch (e) { lsDel(LS.pw); ssDel(SS.pw); toast("已記住的密碼無法解開目前的金鑰（可能已更換），請重新輸入", "error"); }
+    }
+    return askPassword();
   }
 
   // ---------- images ----------
@@ -193,7 +253,7 @@
   async function addImages(files) {
     for (const f of Array.from(files)) {
       if (!f.type.startsWith("image/")) continue;
-      if (state.images.length >= MAX_IMAGES) { toast("最多只能附 " + MAX_IMAGES + " 張圖片", "error"); break; }
+      if (state.images.length >= CFG.MAX_IMAGES) { toast("最多只能附 " + CFG.MAX_IMAGES + " 張圖片", "error"); break; }
       try { state.images.push(await resizeImage(f)); } catch (e) { toast(e.message, "error"); }
     }
     renderThumbs();
@@ -214,7 +274,7 @@
     });
   }
 
-  // ---------- SSE ----------
+  // ---------- Anthropic 直連（streaming）----------
   async function readSSE(resp, onEvent) {
     const reader = resp.body.getReader();
     const dec = new TextDecoder();
@@ -239,13 +299,125 @@
       }
     }
   }
+  function priceFor(m) { return PRICING[m] || PRICING["claude-opus-4-8"]; }
+  function costOf(u, m) {
+    const p = priceFor(m);
+    return ((u.input_tokens || 0) * p.input + (u.output_tokens || 0) * p.output +
+      (u.cache_read_input_tokens || 0) * p.cacheRead + (u.cache_creation_input_tokens || 0) * p.input * 1.25) / 1e6;
+  }
+  function apiErrorMessage(status, j) {
+    const e = (j && j.error) || {};
+    const t = e.type || "", m = e.message || "";
+    if (status === 401 || t === "authentication_error") return "金鑰無效或已被撤銷，請管理者重新用 setup.html 產生 secret.js。";
+    if (status === 429 || t === "rate_limit_error") return "Anthropic 速率限制，請等幾十秒再試。";
+    if (/credit balance|insufficient|billing/i.test(m)) return "Anthropic 額度已用完，等下次發放或到 Console 儲值。";
+    if (status === 529 || t === "overloaded_error") return "Anthropic 伺服器忙碌中，請稍後再試。";
+    if (status === 400) return "Anthropic 拒絕請求（400）：" + m;
+    return "Anthropic API 錯誤（" + status + "）" + (m ? "：" + m : "");
+  }
+  /**
+   * 呼叫 Claude：mode "review"（四段）或 "ddx"（鑑別診斷，effort 固定 high）。
+   * 回傳 {ok, text, usage, cost, stopReason, model}；錯誤以 throw 或 toast 處理。
+   */
+  async function callClaude({ mode, messages, onText, signal }) {
+    const apiKey = await getApiKey();
+    if (!apiKey) return { ok: false, text: "", cancelled: true };
+    const system = [{ type: "text", text: PROMPTS.SYSTEM || "", cache_control: { type: "ephemeral" } }];
+    if (mode === "ddx") system.push({ type: "text", text: PROMPTS.DDX || "" });
+    const body = {
+      model: model(),
+      max_tokens: MAX_TOKENS,
+      stream: true,
+      system,
+      messages,
+      output_config: { effort: mode === "ddx" ? "high" : effort() },
+      fallbacks: "default",
+    };
+    const resp = await fetch(ANTHROPIC_URL, {
+      method: "POST",
+      signal,
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+        "anthropic-beta": "server-side-fallback-2026-07-01",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      const j = await resp.json().catch(() => null);
+      const err = new Error(apiErrorMessage(resp.status, j));
+      err.handled = true; err.status = resp.status;
+      if (resp.status === 401) { state.apiKey = null; }
+      throw err;
+    }
+    let text = "", usage = {}, usedModel = body.model, stopReason = null, apiErr = null;
+    await readSSE(resp, (ev, d) => {
+      if (ev === "message_start" && d.message) {
+        usedModel = d.message.model || usedModel;
+        usage = Object.assign({}, d.message.usage || {});
+      } else if (ev === "content_block_delta" && d.delta && d.delta.type === "text_delta") {
+        text += d.delta.text; onText(text);
+      } else if (ev === "message_delta") {
+        if (d.delta && d.delta.stop_reason) stopReason = d.delta.stop_reason;
+        if (d.usage) usage = Object.assign({}, usage, d.usage);
+      } else if (ev === "error") {
+        apiErr = (d.error && d.error.message) || "stream error";
+      }
+    });
+    if (apiErr) { const e = new Error("Anthropic 串流錯誤：" + apiErr); e.handled = true; throw e; }
+    const cost = costOf(usage, usedModel);
+    if (cost > 0) addSpent(cost);
+    return { ok: !!stopReason, text, usage, cost, stopReason, model: usedModel };
+  }
+
+  // ---------- 共用的串流執行流程 ----------
+  async function runStream({ mode, messages, el, usageEl, label }) {
+    el.hidden = false; el.innerHTML = ""; el.classList.add("streaming");
+    usageEl.textContent = "";
+    state.streaming = true;
+    state.abort = new AbortController();
+    updateButtons();
+    let full = "", result = null, timer = null, dirty = false;
+    const flush = () => { dirty = false; renderInto(el, full); };
+    const schedule = () => { if (!dirty) { dirty = true; timer = setTimeout(flush, 100); } };
+    try {
+      result = await callClaude({
+        mode, messages, signal: state.abort.signal,
+        onText: (t) => { full = t; if (mode === "review") state.currentMd = full; schedule(); },
+      });
+      if (result.cancelled) { /* 使用者取消輸入密碼 */ }
+      else {
+        usageEl.textContent = label + " " + money(result.cost, 4) + " · 本月累計 " + money(spentThisPeriod()) + " / " + money(CFG.MONTHLY_BUDGET_USD, 0) +
+          (result.model !== model() ? " · 由 " + result.model + " 接手回答" : "");
+        if (result.stopReason === "refusal") { toast("Claude 拒絕處理此內容（fallback 模型亦拒答）。請確認內容已去識別化。", "error"); result.ok = false; }
+        else if (result.stopReason === "max_tokens") toast("輸出達到長度上限，結果可能不完整", "error");
+        else if (!result.ok) toast("連線中斷，結果可能不完整", "error");
+      }
+    } catch (err) {
+      if (err.name === "AbortError") toast("已停止");
+      else toast(err.handled ? err.message : "無法連線到 Anthropic：" + err.message, "error");
+    } finally {
+      clearTimeout(timer);
+      state.streaming = false;
+      state.abort = null;
+      el.classList.remove("streaming");
+      if (full) renderInto(el, full); else el.hidden = (mode === "ddx");
+      refreshBudget();
+    }
+    return { ok: !!(result && result.ok && full), text: full, cancelled: !!(result && result.cancelled) };
+  }
 
   // ---------- submit ----------
   async function submit() {
     if (state.streaming || state.budgetOver) return;
-    if (needConfig()) return;
     const text = $("noteInput").value.trim();
     if (!text && !state.images.length) { toast("請先貼上病歷文字或附上圖片", "error"); return; }
+    if (!window.ENCRYPTED_KEY) { toast("此站台尚未設定金鑰（docs/secret.js 為空），請管理者用 setup.html 產生。", "error"); return; }
+    // 先確認金鑰可用，再動畫面
+    const key = await getApiKey();
+    if (!key) return;
 
     const content = state.images.map((im) => ({ type: "image", source: { type: "base64", media_type: im.media_type, data: im.data } }));
     content.push({ type: "text", text: text || "（請依圖片內容處理）" });
@@ -256,70 +428,18 @@
     state.currentMd = ""; state.ddxMd = "";
     $("ddx").hidden = true; $("ddx").innerHTML = ""; $("ddxUsage").textContent = "";
     $("resultCard").hidden = false;
-    $("usageLine").textContent = "";
-    const resEl = $("result");
-    resEl.innerHTML = "";
-    resEl.classList.add("streaming");
 
-    state.streaming = true;
-    state.abort = new AbortController();
-    updateButtons();
-
-    let full = "", ok = false, gotError = false, timer = null, dirty = false;
-    const flush = () => { dirty = false; renderInto(resEl, full); };
-    const schedule = () => { if (!dirty) { dirty = true; timer = setTimeout(flush, 100); } };
-
-    try {
-      const body = { messages: state.messages };
-      const m = lsGet(LS.model), e = lsGet(LS.effort);
-      if (m) body.model = m;
-      if (e) body.effort = e;
-      const resp = await fetch(workerUrl() + "/api/review", {
-        method: "POST", headers: headers(true), body: JSON.stringify(body), signal: state.abort.signal,
-      });
-      if (!resp.ok) {
-        const j = await resp.json().catch(() => null);
-        const err = (j && j.error) || {};
-        gotError = true;
-        toast(err.message || "請求失敗（HTTP " + resp.status + "）", "error");
-        if (err.code === "budget_exceeded" || resp.status === 402) { setBudget(1, 1, true); }
-        throw new Error("handled");
-      }
-      await readSSE(resp, (ev, d) => {
-        if (ev === "delta") { full += d.text || ""; state.currentMd = full; schedule(); }
-        else if (ev === "usage") {
-          $("usageLine").textContent = "本次 " + money(d.cost_usd, 4) + " · 本月累計 " + money(d.spent_usd) + " / " + money(d.budget_usd, 0);
-          setBudget(d.spent_usd, d.budget_usd, d.spent_usd >= d.budget_usd, d.period_end);
-        } else if (ev === "done") { ok = true; }
-        else if (ev === "error") {
-          gotError = true;
-          toast(d.message || d.code || "發生錯誤", "error");
-          if (d.code === "budget_exceeded") setBudget(1, 1, true);
-        }
-      });
-      if (!ok && !gotError) toast("連線中斷，結果可能不完整", "error");
-    } catch (err) {
-      if (err.name === "AbortError") toast("已停止");
-      else if (err.message !== "handled") toast("無法連線到 Worker：" + err.message, "error");
-    } finally {
-      clearTimeout(timer);
-      state.streaming = false;
-      state.abort = null;
-      resEl.classList.remove("streaming");
-      state.currentMd = full;
-      if (full) renderInto(resEl, full);
-      if (ok && full) {
-        state.messages.push({ role: "assistant", content: full });
-        $("noteInput").value = "";
-        state.images = []; renderThumbs();
-      } else {
-        // failed / aborted: drop the user message so the conversation stays valid
-        const i = state.messages.lastIndexOf(userMsg);
-        if (i >= 0) state.messages.splice(i);
-      }
-      updateButtons();
-      refreshStatus(true);
+    const r = await runStream({ mode: "review", messages: state.messages, el: $("result"), usageEl: $("usageLine"), label: "本次" });
+    state.currentMd = r.text;
+    if (r.ok) {
+      state.messages.push({ role: "assistant", content: r.text });
+      $("noteInput").value = "";
+      state.images = []; renderThumbs();
+    } else {
+      const i = state.messages.lastIndexOf(userMsg);
+      if (i >= 0) state.messages.splice(i);
     }
+    updateButtons();
   }
 
   function fullMd() {
@@ -328,62 +448,13 @@
 
   const DDX_USER_TEXT = "請依上面這份病歷列出 differential diagnosis（鑑別診斷模式）。";
 
-  // 鑑別診斷：另外呼叫一次 Worker（mode: "ddx"），不把結果加進對話，避免後續請求變長
+  // 鑑別診斷：另外呼叫一次，結果不加進對話
   async function runDdx() {
     if (state.streaming || state.budgetOver || !state.currentMd || state.ddxMd) return;
-    if (needConfig()) return;
-    const el = $("ddx");
-    el.hidden = false; el.innerHTML = ""; el.classList.add("streaming");
-    $("ddxUsage").textContent = "";
-    state.streaming = true;
-    state.abort = new AbortController();
+    const messages = state.messages.concat([{ role: "user", content: DDX_USER_TEXT }]);
+    const r = await runStream({ mode: "ddx", messages, el: $("ddx"), usageEl: $("ddxUsage"), label: "鑑別診斷" });
+    if (r.ok) state.ddxMd = r.text;
     updateButtons();
-
-    let full = "", ok = false, gotError = false, timer = null, dirty = false;
-    const flush = () => { dirty = false; renderInto(el, full); };
-    const schedule = () => { if (!dirty) { dirty = true; timer = setTimeout(flush, 100); } };
-
-    try {
-      const body = { mode: "ddx", messages: state.messages.concat([{ role: "user", content: DDX_USER_TEXT }]) };
-      const m = lsGet(LS.model);
-      if (m) body.model = m;
-      const resp = await fetch(workerUrl() + "/api/review", {
-        method: "POST", headers: headers(true), body: JSON.stringify(body), signal: state.abort.signal,
-      });
-      if (!resp.ok) {
-        const j = await resp.json().catch(() => null);
-        const err = (j && j.error) || {};
-        gotError = true;
-        toast(err.message || "請求失敗（HTTP " + resp.status + "）", "error");
-        if (err.code === "budget_exceeded" || resp.status === 402) { setBudget(1, 1, true); }
-        throw new Error("handled");
-      }
-      await readSSE(resp, (ev, d) => {
-        if (ev === "delta") { full += d.text || ""; schedule(); }
-        else if (ev === "usage") {
-          $("ddxUsage").textContent = "鑑別診斷 " + money(d.cost_usd, 4) + " · 本月累計 " + money(d.spent_usd) + " / " + money(d.budget_usd, 0);
-          setBudget(d.spent_usd, d.budget_usd, d.spent_usd >= d.budget_usd, d.period_end);
-        } else if (ev === "done") { ok = true; }
-        else if (ev === "error") {
-          gotError = true;
-          toast(d.message || d.code || "發生錯誤", "error");
-          if (d.code === "budget_exceeded") setBudget(1, 1, true);
-        }
-      });
-      if (!ok && !gotError) toast("連線中斷，鑑別診斷可能不完整", "error");
-    } catch (err) {
-      if (err.name === "AbortError") toast("已停止");
-      else if (err.message !== "handled") toast("無法連線到 Worker：" + err.message, "error");
-    } finally {
-      clearTimeout(timer);
-      state.streaming = false;
-      state.abort = null;
-      el.classList.remove("streaming");
-      if (full) renderInto(el, full); else el.hidden = true;
-      if (ok && full) state.ddxMd = full;
-      updateButtons();
-      refreshStatus(true);
-    }
   }
 
   function newConversation() {
@@ -409,29 +480,17 @@
   // ---------- wiring ----------
   function init() {
     if (!hasMd) toast("Markdown 函式庫載入失敗，將以純文字顯示結果", "error");
+    if (!window.KeyCrypto || !window.crypto || !window.crypto.subtle) toast("此瀏覽器不支援 WebCrypto，無法解鎖金鑰（請用新版 Chrome/Edge/Safari，且需 https 或 localhost）", "error");
+    if (!PROMPTS.SYSTEM) toast("prompts.js 載入失敗，請重新整理", "error");
     $("settingsBtn").addEventListener("click", openDrawer);
     $("closeSettings").addEventListener("click", closeDrawer);
     $("overlay").addEventListener("click", closeDrawer);
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeDrawer();
-      if (e.ctrlKey && e.key === "Enter") { e.preventDefault(); submit(); }
+      if (e.key === "Escape" && !$("pwDialog").open) closeDrawer();
+      if (e.ctrlKey && e.key === "Enter" && !$("pwDialog").open) { e.preventDefault(); submit(); }
     });
-    $("toggleToken").addEventListener("click", () => {
-      const i = $("setToken"), show = i.type === "password";
-      i.type = show ? "text" : "password";
-      $("toggleToken").textContent = show ? "隱藏" : "顯示";
-    });
-    $("saveBtn").addEventListener("click", () => {
-      saveSettings(); toast("設定已儲存"); closeDrawer(); refreshStatus(true);
-    });
-    $("testBtn").addEventListener("click", async () => {
-      saveSettings();
-      if (needConfig()) return;
-      try {
-        const j = await refreshStatus(false);
-        toast("連線成功：本月已用 " + money(j.spent_usd) + " / " + money(j.budget_usd, 0) + (resetLabel(j.period_end) ? "，" + resetLabel(j.period_end) : ""));
-      } catch (e) { toast("連線失敗：" + e.message, "error"); }
-    });
+    $("saveBtn").addEventListener("click", () => { saveSettings(); toast("設定已儲存"); closeDrawer(); });
+    $("forgetPwBtn").addEventListener("click", forgetPassword);
     $("submitBtn").addEventListener("click", submit);
     $("newBtn").addEventListener("click", newConversation);
     $("stopBtn").addEventListener("click", () => state.abort && state.abort.abort());
@@ -465,8 +524,8 @@
       else if (!imgs.length && files.length) toast("僅支援 .txt / .md 檔", "error");
     });
 
-    updateButtons();
-    refreshStatus(true);
+    refreshBudget();
+    if (!window.ENCRYPTED_KEY) toast("此站台尚未設定金鑰，管理者請用 setup.html 產生 secret.js", "error");
   }
   init();
 })();
