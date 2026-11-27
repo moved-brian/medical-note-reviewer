@@ -1,9 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { costOf, type TokenUsage } from "./budget";
-import { DDX_PROMPT, SYSTEM_PROMPT } from "./prompt";
+import { AP_PROMPT, DDX_PROMPT, SUMMARY_PROMPT, SYSTEM_PROMPT } from "./prompt";
 
 export type Effort = "medium" | "high";
-export type Mode = "review" | "ddx";
+export type Mode = "review" | "ap" | "ddx" | "summary";
+const MODE_PROMPTS: Record<Exclude<Mode, "review">, string> = { ap: AP_PROMPT, ddx: DDX_PROMPT, summary: SUMMARY_PROMPT };
 export type ErrorCode =
   | "unauthorized"
   | "bad_request"
@@ -120,12 +121,12 @@ export async function streamReview(
       output_config: { effort: req.effort },
       // 主 prompt 固定且有快取；鑑別診斷模式再附加第二個 block（不影響前綴快取）
       system:
-        req.mode === "ddx"
-          ? [
+        req.mode === "review"
+          ? [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }]
+          : [
               { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-              { type: "text", text: DDX_PROMPT },
-            ]
-          : [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+              { type: "text", text: MODE_PROMPTS[req.mode] },
+            ],
       messages: req.messages,
     },
     { signal },

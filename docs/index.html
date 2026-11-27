@@ -50,12 +50,18 @@
     </div>
     <div id="result" class="md" aria-live="polite"></div>
     <div id="usageLine" class="usage"></div>
-    <div id="ddxBar" class="toolbar ddx-bar" hidden>
-      <button id="ddxBtn" class="primary">列出鑑別診斷（另外呼叫一次）</button>
-      <span class="hint">針對主要問題列 5 個 differential diagnosis，含為什麼像／不像與鑑別方法；effort 固定 high，約需 1 到 2 分鐘。</span>
+    <div id="extrasBar" class="toolbar ddx-bar" hidden>
+      <span class="hint" style="flex-basis:100%">主要結果完成後，需要時再按下列按鈕，各自另外呼叫一次 API：</span>
+      <button id="apBtn" class="primary" data-kind="ap">Assessment &amp; plan</button>
+      <button id="ddxBtn" class="primary" data-kind="ddx">鑑別診斷</button>
+      <button id="summaryBtn" class="primary" data-kind="summary">Summary</button>
     </div>
+    <div id="ap" class="md" aria-live="polite" hidden></div>
+    <div id="apUsage" class="usage"></div>
     <div id="ddx" class="md" aria-live="polite" hidden></div>
     <div id="ddxUsage" class="usage"></div>
+    <div id="summary" class="md" aria-live="polite" hidden></div>
+    <div id="summaryUsage" class="usage"></div>
   </section>
 </main>
 
@@ -67,7 +73,7 @@
     <option value="claude-opus-5-5">Opus 5.5（品質優先）</option>
     <option value="claude-sonnet-5-5">Sonnet 5.5（省錢）</option>
   </select>
-  <label for="setEffort">Effort（主要四段）</label>
+  <label for="setEffort">Effort（主要三段；Assessment &amp; plan 與鑑別診斷固定 high、Summary 固定 medium）</label>
   <select id="setEffort">
     <option value="medium">medium</option>
     <option value="high">high</option>

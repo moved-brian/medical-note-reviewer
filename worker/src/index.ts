@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { BudgetCounter, MODELS, estimateCost, type Env } from "./budget";
 import { mapError, sseEvent, streamReview, type Effort, type ErrorCode, type Mode, type UsageSummary } from "./claude";
-import { DDX_PROMPT, SYSTEM_PROMPT } from "./prompt";
+import { AP_PROMPT, DDX_PROMPT, SUMMARY_PROMPT, SYSTEM_PROMPT } from "./prompt";
 import { currentPeriod, daysUntil, type Period } from "./period";
 
 export { BudgetCounter };
@@ -150,13 +150,14 @@ function validate(body: unknown, env: Env): Validated {
 
   let mode: Mode = "review";
   if (body.mode !== undefined && body.mode !== null) {
-    if (body.mode !== "review" && body.mode !== "ddx") {
-      throw new BadRequest('mode 只接受 "review" 或 "ddx"。');
+    if (body.mode !== "review" && body.mode !== "ap" && body.mode !== "ddx" && body.mode !== "summary") {
+      throw new BadRequest('mode 只接受 "review"、"ap"、"ddx" 或 "summary"。');
     }
     mode = body.mode;
   }
-  // 鑑別診斷屬臨床推理，固定用 high
-  if (mode === "ddx") effort = "high";
+  // A&P 與鑑別診斷屬臨床推理，固定用 high；summary 用 medium
+  if (mode === "ap" || mode === "ddx") effort = "high";
+  if (mode === "summary") effort = "medium";
 
   const raw = body.messages;
   if (!Array.isArray(raw) || raw.length === 0) throw new BadRequest("messages 必須是非空陣列。");
@@ -290,7 +291,8 @@ async function handleReview(
   const period = budgetPeriod(env);
   const stub = budgetStub(env);
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const estimate = estimateCost(v.textChars + SYSTEM_PROMPT.length + (v.mode === "ddx" ? DDX_PROMPT.length : 0), v.imageCount, v.model);
+  const extraLen = { review: 0, ap: AP_PROMPT.length, ddx: DDX_PROMPT.length, summary: SUMMARY_PROMPT.length }[v.mode];
+  const estimate = estimateCost(v.textChars + SYSTEM_PROMPT.length + extraLen, v.imageCount, v.model);
 
   const r = await stub.reserve({
     ip,

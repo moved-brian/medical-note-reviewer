@@ -1,6 +1,6 @@
 # 病歷英文修訂助手
 
-協助台灣醫師修訂英文住院病歷的靜態網頁工具。貼上（或上傳截圖）英文病歷後，由 Claude 一次輸出四個段落：修改後全文、修改說明、Problem list、Assessment & plan。
+協助台灣醫師修訂英文住院病歷的靜態網頁工具。貼上（或上傳截圖）英文病歷後，由 Claude 輸出三個主要段落：修改後全文、修改說明、Problem list；Assessment & plan、鑑別診斷、Summary 則是三個獨立按鈕，需要時再按、各自另外呼叫一次。
 
 - 網站：<https://moved-brian.github.io/medical-note-reviewer/>
 - 原始碼：<https://github.com/moved-brian/medical-note-reviewer>
@@ -11,11 +11,14 @@
 
 ## 功能
 
-- 四個輸出段落，固定順序與標題：一、修改後全文／二、修改說明／三、Problem list／四、Assessment & plan（英文條列，每個 problem 的 Assessment 與 Plan 分開：符合依據、risk factors、severity 評分；後續檢查與治療）
+- 三個主要段落，固定順序與標題：一、修改後全文／二、修改說明／三、Problem list
+- 三個按鈕式附加段落（主要結果完成後才出現，各自另外呼叫一次，結果不進入對話，避免文字上限）：
+  - **Assessment & plan**（effort high）：英文條列，每個 problem 的 Assessment（supporting findings、risk factors、severity 評分）與 Plan（workup、treatment、monitoring）分開
+  - **鑑別診斷**（effort high）：5 個 differential diagnosis，每項含為什麼像／不像／如何鑑別，加 can't-miss
+  - **Summary**（effort medium）：英文電報式病史摘要，固定小節 ID/CC、HPI timeline、PMH/Meds/Allergy、Vitals/PE、Key labs/imaging、Impression、Course、Pending
 - 文字輸入（可貼上，或拖放 `.txt` / `.md` 檔）與圖片輸入（最多 4 張，前端縮圖後送出，Claude vision 先轉錄再處理）
 - 多輪比對：同一頁連續貼入第二、第三份紀錄，Claude 可比對同一對話中的紀錄是否矛盾
-- **鑑別診斷按鈕（「列出鑑別診斷」）**：四段完成後才出現，點擊另外呼叫一次 API（effort 固定 high），列出 5 個 differential diagnosis，每項含「為什麼像／為什麼不像／如何鑑別」與 can't-miss 提醒
-- 每個程式碼框一鍵複製；整份結果（含鑑別診斷）可「複製 Markdown」或「下載 .md」
+- 每個程式碼框一鍵複製；整份結果（含已按出的附加段落）可「複製 Markdown」或「下載 .md」
 - 模型可選 `claude-opus-5-5`（預設）或 `claude-sonnet-5-5`；effort 可選 `medium`（預設）／`high`
 - 每個瀏覽器各自累計本月預估花費，接近上限時停用送出（見「預算機制」）
 

@@ -27,7 +27,7 @@
     images: [],        // {data, media_type, url}
     history: [],       // prior results, shown collapsed
     currentMd: "",
-    ddxMd: "",
+    extras: { ap: "", ddx: "", summary: "" },   // 按鈕式附加段落
     streaming: false,
     budgetOver: false,
     abort: null,
@@ -129,10 +129,14 @@
     $("stopBtn").hidden = !state.streaming;
     $("genState").hidden = !state.streaming;
     $("newBtn").disabled = state.streaming;
-    const canDdx = !state.streaming && !state.budgetOver && !!state.currentMd && !state.ddxMd &&
-      state.messages.length > 0 && state.messages[state.messages.length - 1].role === "assistant";
-    $("ddxBar").hidden = !canDdx;
-    $("ddxBtn").disabled = state.streaming;
+    const haveResult = !!state.currentMd && state.messages.length > 0 && state.messages[state.messages.length - 1].role === "assistant";
+    $("extrasBar").hidden = !haveResult;
+    Object.keys(EXTRAS).forEach((k) => {
+      const b = $(EXTRAS[k].btn);
+      const done = !!state.extras[k];
+      b.disabled = state.streaming || state.budgetOver || done;
+      b.textContent = EXTRAS[k].label + (done ? "（已完成）" : "");
+    });
     $("convBadge").textContent = "目前對話：" + state.messages.filter((m) => m.role === "user").length + " 份紀錄";
   }
   function renderHistory() {
@@ -316,21 +320,21 @@
     return "Anthropic API 錯誤（" + status + "）" + (m ? "：" + m : "");
   }
   /**
-   * 呼叫 Claude：mode "review"（四段）或 "ddx"（鑑別診斷，effort 固定 high）。
+   * 呼叫 Claude：mode "review"（三段）或 "ap" / "ddx" / "summary"（按鈕式附加段落，effort 依 EXTRAS 設定）。
    * 回傳 {ok, text, usage, cost, stopReason, model}；錯誤以 throw 或 toast 處理。
    */
   async function callClaude({ mode, messages, onText, signal }) {
     const apiKey = await getApiKey();
     if (!apiKey) return { ok: false, text: "", cancelled: true };
     const system = [{ type: "text", text: PROMPTS.SYSTEM || "", cache_control: { type: "ephemeral" } }];
-    if (mode === "ddx") system.push({ type: "text", text: PROMPTS.DDX || "" });
+    if (mode !== "review") system.push({ type: "text", text: EXTRAS[mode].prompt() });
     const body = {
       model: model(),
       max_tokens: MAX_TOKENS,
       stream: true,
       system,
       messages,
-      output_config: { effort: mode === "ddx" ? "high" : effort() },
+      output_config: { effort: mode === "review" ? effort() : EXTRAS[mode].effort },
       fallbacks: "default",
     };
     const resp = await fetch(ANTHROPIC_URL, {
@@ -403,7 +407,7 @@
       state.streaming = false;
       state.abort = null;
       el.classList.remove("streaming");
-      if (full) renderInto(el, full); else el.hidden = (mode === "ddx");
+      if (full) renderInto(el, full); else el.hidden = (mode !== "review");
       refreshBudget();
     }
     return { ok: !!(result && result.ok && full), text: full, cancelled: !!(result && result.cancelled) };
@@ -425,8 +429,7 @@
     state.messages.push(userMsg);
 
     if (state.currentMd) { state.history.push(fullMd()); renderHistory(); }
-    state.currentMd = ""; state.ddxMd = "";
-    $("ddx").hidden = true; $("ddx").innerHTML = ""; $("ddxUsage").textContent = "";
+    state.currentMd = ""; clearExtras();
     $("resultCard").hidden = false;
 
     const r = await runStream({ mode: "review", messages: state.messages, el: $("result"), usageEl: $("usageLine"), label: "本次" });
@@ -442,26 +445,39 @@
     updateButtons();
   }
 
+  // 附加段落（按鈕式）：各自另外呼叫一次，結果不加進對話，避免後續請求變長
+  const EXTRAS = {
+    ap: { btn: "apBtn", el: "ap", usage: "apUsage", label: "Assessment & plan", effort: "high", prompt: () => PROMPTS.AP || "",
+      ask: "請依上面這份病歷輸出 Assessment & plan（Assessment & plan 模式）。" },
+    ddx: { btn: "ddxBtn", el: "ddx", usage: "ddxUsage", label: "鑑別診斷", effort: "high", prompt: () => PROMPTS.DDX || "",
+      ask: "請依上面這份病歷列出 differential diagnosis（鑑別診斷模式）。" },
+    summary: { btn: "summaryBtn", el: "summary", usage: "summaryUsage", label: "Summary", effort: "medium", prompt: () => PROMPTS.SUMMARY || "",
+      ask: "請依上面這份病歷輸出病史摘要（Summary 模式）。" },
+  };
+  const EXTRA_ORDER = ["ap", "ddx", "summary"];
+
   function fullMd() {
-    return state.currentMd + (state.ddxMd ? "\n\n" + state.ddxMd : "");
+    return [state.currentMd].concat(EXTRA_ORDER.map((k) => state.extras[k]).filter(Boolean)).join("\n\n");
   }
-
-  const DDX_USER_TEXT = "請依上面這份病歷列出 differential diagnosis（鑑別診斷模式）。";
-
-  // 鑑別診斷：另外呼叫一次，結果不加進對話
-  async function runDdx() {
-    if (state.streaming || state.budgetOver || !state.currentMd || state.ddxMd) return;
-    const messages = state.messages.concat([{ role: "user", content: DDX_USER_TEXT }]);
-    const r = await runStream({ mode: "ddx", messages, el: $("ddx"), usageEl: $("ddxUsage"), label: "鑑別診斷" });
-    if (r.ok) state.ddxMd = r.text;
+  function clearExtras() {
+    EXTRA_ORDER.forEach((k) => {
+      state.extras[k] = "";
+      $(EXTRAS[k].el).hidden = true; $(EXTRAS[k].el).innerHTML = ""; $(EXTRAS[k].usage).textContent = "";
+    });
+  }
+  async function runExtra(kind) {
+    const cfg = EXTRAS[kind];
+    if (!cfg || state.streaming || state.budgetOver || !state.currentMd || state.extras[kind]) return;
+    const messages = state.messages.concat([{ role: "user", content: cfg.ask }]);
+    const r = await runStream({ mode: kind, messages, el: $(cfg.el), usageEl: $(cfg.usage), label: cfg.label });
+    if (r.ok) state.extras[kind] = r.text;
     updateButtons();
   }
 
   function newConversation() {
     if (state.streaming) return;
-    state.messages = []; state.history = []; state.currentMd = ""; state.ddxMd = "";
+    state.messages = []; state.history = []; state.currentMd = ""; clearExtras();
     $("result").innerHTML = ""; $("history").innerHTML = ""; $("usageLine").textContent = "";
-    $("ddx").hidden = true; $("ddx").innerHTML = ""; $("ddxUsage").textContent = "";
     $("resultCard").hidden = true;
     $("noteInput").value = ""; state.images = []; renderThumbs();
     updateButtons();
@@ -481,7 +497,7 @@
   function init() {
     if (!hasMd) toast("Markdown 函式庫載入失敗，將以純文字顯示結果", "error");
     if (!window.KeyCrypto || !window.crypto || !window.crypto.subtle) toast("此瀏覽器不支援 WebCrypto，無法解鎖金鑰（請用新版 Chrome/Edge/Safari，且需 https 或 localhost）", "error");
-    if (!PROMPTS.SYSTEM) toast("prompts.js 載入失敗，請重新整理", "error");
+    if (!PROMPTS.SYSTEM || !PROMPTS.AP || !PROMPTS.DDX || !PROMPTS.SUMMARY) toast("prompts.js 載入失敗或版本過舊，請重新整理", "error");
     $("settingsBtn").addEventListener("click", openDrawer);
     $("closeSettings").addEventListener("click", closeDrawer);
     $("overlay").addEventListener("click", closeDrawer);
@@ -494,7 +510,7 @@
     $("submitBtn").addEventListener("click", submit);
     $("newBtn").addEventListener("click", newConversation);
     $("stopBtn").addEventListener("click", () => state.abort && state.abort.abort());
-    $("ddxBtn").addEventListener("click", runDdx);
+    EXTRA_ORDER.forEach((k) => $(EXTRAS[k].btn).addEventListener("click", () => runExtra(k)));
     $("copyMdBtn").addEventListener("click", async () => {
       if (!state.currentMd) return toast("目前沒有結果可複製", "error");
       toast((await copyText(fullMd())) ? "已複製 Markdown" : "複製失敗", "");
