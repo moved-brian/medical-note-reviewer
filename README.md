@@ -15,7 +15,7 @@
 - 三個按鈕式附加段落（主要結果完成後才出現，各自另外呼叫一次，結果不進入對話，避免文字上限）：
   - **Assessment & plan**（effort high）：英文條列，每個 problem 的 Assessment（supporting findings、risk factors、severity 評分）與 Plan（workup、treatment、monitoring）分開
   - **鑑別診斷**（effort high）：5 個 differential diagnosis，每項含為什麼像／不像／如何鑑別，加 can't-miss
-  - **Summary**（effort medium）：英文電報式病史摘要，固定小節 ID/CC、HPI timeline、PMH/Meds/Allergy、Vitals/PE、Key labs/imaging、Impression、Course、Pending
+  - **Summary**（effort medium）：ICU/病房交班格式的病程摘要，一個程式碼框內含「診斷：」（`# ` 開頭、依危急度排序、處置與日期接在後面）、「病程/目前問題：」（日期開頭、→ 表示演變、5–8 行）、「計畫/注意事項：」（`> ` 開頭、Abx 固定第一行、(+)/(-) 表示用藥狀態）；全英文縮寫、日期 M/DD
 - 文字輸入（可貼上，或拖放 `.txt` / `.md` 檔）與圖片輸入（最多 4 張，前端縮圖後送出，Claude vision 先轉錄再處理）
 - 多輪比對：同一頁連續貼入第二、第三份紀錄，Claude 可比對同一對話中的紀錄是否矛盾
 - 每個程式碼框一鍵複製；整份結果（含已按出的附加段落）可「複製 Markdown」或「下載 .md」
