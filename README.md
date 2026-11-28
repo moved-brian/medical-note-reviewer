@@ -11,7 +11,7 @@
 
 ## 功能
 
-- 三個主要段落，固定順序與標題：一、修改後全文／二、修改說明／三、Problem list
+- 三個主要段落，固定順序與標題：一、修改後全文／二、修改說明／三、Problem list（交班格式：每行 `# ` 一個 problem，依危急度排序，處置與日期接在後面，慢性共病合併最後一兩行）
 - 三個按鈕式附加段落（主要結果完成後才出現，各自另外呼叫一次，結果不進入對話，避免文字上限）：
   - **Assessment & plan**（effort high）：英文條列，每個 problem 的 Assessment（supporting findings、risk factors、severity 評分）與 Plan（workup、treatment、monitoring）分開
   - **鑑別診斷**（effort high）：5 個 differential diagnosis，每項含為什麼像／不像／如何鑑別，加 can't-miss

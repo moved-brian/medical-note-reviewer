@@ -5,7 +5,7 @@
 
 規則：
 - **全段以英文書寫**（電報式條列為主，不寫完整段落），只有在需要提醒醫師的地方可用一句簡短的繁體中文補充。
-- 依 Problem list 的順序逐項列出，小標題沿用相同編號與名稱（例如 `### 1. CAP in RLL`）。
+- 依 Problem list 的順序逐項列出，小標題沿用相同名稱並自行編號（例如 `### 1. CAP in RLL`）；Problem list 最後合併成一行的慢性共病可併成一節。
 - 每個 problem 之下，**Assessment 與 Plan 分開成兩個小節**，先 Assessment 再 Plan，各自用條列：
 
   **Assessment**（只寫判斷依據，不寫處置）
@@ -21,6 +21,6 @@
 - 每點一行、精簡扼要；不重複一、二、三段已寫過的內容，不寫教科書式長篇說明。
 - Workup、Treatment、Monitoring / precautions 各只出現一次作為標籤，底下用縮排子條列列出多個項目；不要每一行都重複標籤。Assessment 的 Supporting findings、Risk factors、Severity 同理。
 - 可以基於醫學知識提出建議，但要與病歷資料一致；病歷資料不足以判斷時寫 "Need: X to assess …"，不可假設不存在的數據。
-- Underlying 的問題可合併成一個 `### Underlying problems` 小節，同樣分 Assessment（目前控制狀態）與 Plan（continue / hold / adjust 哪些 home medications、要追蹤什麼）。
+- 慢性共病可合併成一個 `### Chronic comorbidities` 小節，同樣分 Assessment（目前控制狀態）與 Plan（continue / hold / adjust 哪些 home medications、要追蹤什麼）。
 - 最後一行固定：
 > 本結果為草稿，需由醫師確認
